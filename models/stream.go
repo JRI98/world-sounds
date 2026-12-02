@@ -4,18 +4,18 @@ import (
 	"context"
 	"time"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go/geltypes"
 )
 
 type StreamFetchResult struct {
-	ID                   edgedb.UUID `json:"id" edgedb:"id"`
-	AudioUri             string      `json:"audio_uri" edgedb:"audio_uri"`
-	AudioDurationSeconds int64       `json:"audio_duration_seconds" edgedb:"audio_duration_seconds"`
-	Credits              int64       `json:"credits" edgedb:"credits"`
-	CreatedAt            time.Time   `json:"created_at" edgedb:"created_at"`
+	ID                   geltypes.UUID `json:"id" gel:"id"`
+	AudioUri             string        `json:"audio_uri" gel:"audio_uri"`
+	AudioDurationSeconds int64         `json:"audio_duration_seconds" gel:"audio_duration_seconds"`
+	Credits              int64         `json:"credits" gel:"credits"`
+	CreatedAt            time.Time     `json:"created_at" gel:"created_at"`
 }
 
-func StreamFetch(ctx context.Context, tx *edgedb.Tx) ([]StreamFetchResult, error) {
+func StreamFetch(ctx context.Context, tx geltypes.Tx) ([]StreamFetchResult, error) {
 	result := []StreamFetchResult{}
 
 	err := tx.Query(
@@ -38,19 +38,19 @@ func StreamFetch(ctx context.Context, tx *edgedb.Tx) ([]StreamFetchResult, error
 }
 
 type StreamLatestFetchResult struct {
-	ID                   edgedb.UUID `json:"id" edgedb:"id"`
-	AudioURI             string      `json:"audio_uri" edgedb:"audio_uri"`
-	AudioDurationSeconds int64       `json:"audio_duration_seconds" edgedb:"audio_duration_seconds"`
-	Credits              int64       `json:"credits" edgedb:"credits"`
+	ID                   geltypes.UUID `json:"id" gel:"id"`
+	AudioURI             string        `json:"audio_uri" gel:"audio_uri"`
+	AudioDurationSeconds int64         `json:"audio_duration_seconds" gel:"audio_duration_seconds"`
+	Credits              int64         `json:"credits" gel:"credits"`
 	User                 struct {
-		ID       edgedb.UUID        `json:"id" edgedb:"id"`
-		Username string             `json:"username" edgedb:"username"`
-		ImageURI edgedb.OptionalStr `json:"image_uri" edgedb:"image_uri"`
-	} `json:"user" edgedb:"user"`
-	CreatedAt time.Time `json:"created_at" edgedb:"created_at"`
+		ID       geltypes.UUID        `json:"id" gel:"id"`
+		Username string               `json:"username" gel:"username"`
+		ImageURI geltypes.OptionalStr `json:"image_uri" gel:"image_uri"`
+	} `json:"user" gel:"user"`
+	CreatedAt time.Time `json:"created_at" gel:"created_at"`
 }
 
-func StreamLastestFetch(ctx context.Context, tx *edgedb.Tx, offset int64, limit int64) ([]StreamLatestFetchResult, error) {
+func StreamLatestFetch(ctx context.Context, tx geltypes.Tx, offset int64, limit int64) ([]StreamLatestFetchResult, error) {
 	result := []StreamLatestFetchResult{}
 
 	err := tx.Query(
@@ -83,10 +83,10 @@ func StreamLastestFetch(ctx context.Context, tx *edgedb.Tx, offset int64, limit 
 }
 
 type StreamCreateResult struct {
-	ID edgedb.UUID `edgedb:"id"`
+	ID geltypes.UUID `gel:"id"`
 }
 
-func StreamCreate(ctx context.Context, tx *edgedb.Tx, audioURI string, audioDurationSeconds int64, credits int64, userID edgedb.UUID) (string, error) {
+func StreamCreate(ctx context.Context, tx geltypes.Tx, audioURI string, audioDurationSeconds int64, credits int64, userID geltypes.UUID) (string, error) {
 	var result StreamCreateResult
 
 	err := tx.QuerySingle(

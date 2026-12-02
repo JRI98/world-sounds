@@ -5,25 +5,26 @@ import (
 	"context"
 	"os"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go"
+	"github.com/geldata/gel-go/gelcfg"
+	"github.com/geldata/gel-go/geltypes"
 )
 
-func NewDBService() (*edgedb.Client, error) {
-	ctx := context.Background()
-	options := edgedb.Options{
-		TLSOptions: edgedb.TLSOptions{
-			SecurityMode: edgedb.TLSModeInsecure,
+func NewDBService() (*gel.Client, error) {
+	options := gelcfg.Options{
+		TLSOptions: gelcfg.TLSOptions{
+			SecurityMode: gelcfg.TLSModeInsecure,
 		},
 	}
 
-	dsn := os.Getenv("EDGEDB_DSN")
+	dsn := os.Getenv("GEL_DSN")
 
-	var client *edgedb.Client
+	var client *gel.Client
 	var err error
 	if dsn == "" {
-		client, err = edgedb.CreateClient(ctx, options)
+		client, err = gel.CreateClient(options)
 	} else {
-		client, err = edgedb.CreateClientDSN(ctx, dsn, options)
+		client, err = gel.CreateClientDSN(dsn, options)
 	}
 
 	if err != nil {
@@ -33,17 +34,9 @@ func NewDBService() (*edgedb.Client, error) {
 	return client, nil
 }
 
-func GetTx(client *edgedb.Client, authToken *string) func(ctx context.Context, action edgedb.TxBlock) error {
+func GetTx(client *gel.Client, authToken *string) func(ctx context.Context, action geltypes.TxBlock) error {
 	if authToken == nil {
 		return client.Tx
 	}
 	return client.WithGlobals(map[string]interface{}{"ext::auth::client_token": *authToken}).Tx
-}
-
-func stringPointerToOptionalStr(s *string) edgedb.OptionalStr {
-	var optionalStr edgedb.OptionalStr
-	if s != nil {
-		optionalStr = edgedb.NewOptionalStr(*s)
-	}
-	return optionalStr
 }

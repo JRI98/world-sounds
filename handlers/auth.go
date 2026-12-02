@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"time"
 	"world-sounds/models"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go/geltypes"
 	"github.com/labstack/echo/v4"
 )
 
@@ -42,7 +44,7 @@ func (h *Handler) AuthSignIn(c echo.Context) error {
 	redirectURL := fmt.Sprintf("%s/ui/signin?challenge=%s", h.AuthPublicBaseURL, challenge)
 
 	c.SetCookie(&http.Cookie{
-		Name:     "edgedb-pkce-verifier",
+		Name:     "gel-pkce-verifier",
 		Value:    verifier,
 		HttpOnly: true,
 		Path:     "/",
@@ -55,15 +57,29 @@ func (h *Handler) AuthSignIn(c echo.Context) error {
 
 func (h *Handler) AuthCallback(c echo.Context) error {
 	code := c.QueryParam("code")
-
-	cookie, err := c.Cookie("edgedb-pkce-verifier")
-	if err != nil {
-		return fmt.Errorf("failed to get cookie: %w", err)
+	if code == "" {
+		return newEchoHTTPError(http.StatusBadRequest, "Missing authorization code", nil)
 	}
 
-	url := fmt.Sprintf("%s/token?code=%s&verifier=%s", h.AuthPrivateBaseURL, code, cookie.Value)
+	cookie, err := c.Cookie("gel-pkce-verifier")
+	if err != nil {
+		return newEchoHTTPError(http.StatusBadRequest, "Missing PKCE verifier cookie", err)
+	}
 
-	request, err := http.NewRequestWithContext(c.Request().Context(), http.MethodGet, url, nil)
+	// Clear the one-time PKCE verifier cookie
+	c.SetCookie(&http.Cookie{
+		Name:     "gel-pkce-verifier",
+		Value:    "",
+		HttpOnly: true,
+		Path:     "/",
+		MaxAge:   -1,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	tokenURL := fmt.Sprintf("%s/token?code=%s&verifier=%s", h.AuthPrivateBaseURL, url.QueryEscape(code), url.QueryEscape(cookie.Value))
+
+	request, err := http.NewRequestWithContext(c.Request().Context(), http.MethodGet, tokenURL, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
@@ -73,6 +89,7 @@ func (h *Handler) AuthCallback(c echo.Context) error {
 	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	client := &http.Client{
 		Transport: transport,
+		Timeout:   10 * time.Second,
 	}
 	response, err := client.Do(request)
 	if err != nil {
@@ -97,7 +114,7 @@ func (h *Handler) AuthCallback(c echo.Context) error {
 		return err
 	}
 
-	err = models.GetTx(h.DB, &responseJSON.AuthToken)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
+	err = models.GetTx(h.DB, &responseJSON.AuthToken)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
 		user, err := models.UserFetch(ctx, tx)
 		if err != nil {
 			return err
@@ -114,7 +131,7 @@ func (h *Handler) AuthCallback(c echo.Context) error {
 	}
 
 	c.SetCookie(&http.Cookie{
-		Name:     "edgedb-auth-token",
+		Name:     "gel-auth-token",
 		Value:    responseJSON.AuthToken,
 		HttpOnly: true,
 		Path:     "/",

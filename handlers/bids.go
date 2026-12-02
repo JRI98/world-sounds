@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -9,7 +10,7 @@ import (
 	"world-sounds/models"
 	"world-sounds/services"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go/geltypes"
 	"github.com/labstack/echo/v4"
 )
 
@@ -21,28 +22,26 @@ func (h *Handler) BidsCreate(c echo.Context) error {
 
 	creditsFormValue := c.FormValue("credits")
 	creditsData, err := strconv.ParseInt(creditsFormValue, 10, 64)
-	if err != nil {
-		return newEchoHTTPError(http.StatusBadRequest, "Credits must be an integer", err)
+	if err != nil || creditsData <= 0 {
+		return newEchoHTTPError(http.StatusBadRequest, "Credits must be a positive integer", err)
 	}
 
 	{
 		// Check if user has enough credits before handling the upload. This value will again be enforced when creating the bid
-		var userCredits int64
-		err := models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
-			user, err := models.UserFetch(ctx, tx)
-			if err != nil {
-				return err
-			}
-
-			userCredits = user.Credits
-
-			return nil
+		var user *models.UserFetchResult
+		err := models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
+			var err error
+			user, err = models.UserFetch(ctx, tx)
+			return err
 		})
 		if err != nil {
 			return err
 		}
+		if user == nil {
+			return newEchoHTTPError(http.StatusNotFound, "User not found", nil)
+		}
 
-		if creditsData > userCredits {
+		if creditsData > user.Credits {
 			return newEchoHTTPError(http.StatusBadRequest, "Credits must be less than or equal to user credits", nil)
 		}
 	}
@@ -82,7 +81,7 @@ func (h *Handler) BidsCreate(c echo.Context) error {
 	}
 
 	var bidID string
-	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
+	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
 		err = models.UserDecrementCredits(ctx, tx, creditsData)
 		if err != nil {
 			return err
@@ -109,7 +108,7 @@ func (h *Handler) BidsFetch(c echo.Context) error {
 	}
 
 	feed := []models.BidsFetchResult{}
-	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
+	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
 		feed, err = models.BidsFetch(ctx, tx)
 		if err != nil {
 			return err
@@ -126,7 +125,7 @@ func (h *Handler) BidsFetch(c echo.Context) error {
 func (h *Handler) BidsTopFetch(c echo.Context) error {
 	var err error
 	feed := []models.BidsTopFetchResult{}
-	err = models.GetTx(h.DB, nil)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
+	err = models.GetTx(h.DB, nil)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
 		feed, err = models.BidsTopFetch(ctx, tx)
 		if err != nil {
 			return err
@@ -141,7 +140,7 @@ func (h *Handler) BidsTopFetch(c echo.Context) error {
 }
 
 type BidsDeleteData struct {
-	BidID edgedb.UUID `json:"id" validate:"required"`
+	BidID geltypes.UUID `param:"id" json:"id" validate:"required"`
 }
 
 func (h *Handler) BidsDelete(c echo.Context) error {
@@ -155,10 +154,17 @@ func (h *Handler) BidsDelete(c echo.Context) error {
 		return err
 	}
 
-	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
-		return models.BidDelete(ctx, tx, data.BidID)
+	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
+		deletedBid, err := models.BidDelete(ctx, tx, data.BidID)
+		if err != nil {
+			return err
+		}
+		return models.UserIncrementCredits(ctx, tx, deletedBid.User.ID, deletedBid.Credits)
 	})
 	if err != nil {
+		if errors.Is(err, models.ErrBidNotFound) {
+			return newEchoHTTPError(http.StatusNotFound, "Bid not found", err)
+		}
 		return err
 	}
 

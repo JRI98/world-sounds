@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"world-sounds/models"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go/geltypes"
 	"github.com/labstack/echo/v4"
 )
 
@@ -17,7 +17,7 @@ func (h *Handler) StreamFetch(c echo.Context) error {
 	}
 
 	var result []models.StreamFetchResult
-	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
+	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
 		result, err = models.StreamFetch(ctx, tx)
 		if err != nil {
 			return err
@@ -53,8 +53,8 @@ func (h *Handler) StreamLatestFetch(c echo.Context) error {
 	}
 
 	var result []models.StreamLatestFetchResult
-	err = models.GetTx(h.DB, nil)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
-		result, err = models.StreamLastestFetch(ctx, tx, data.Offset, data.Limit)
+	err = models.GetTx(h.DB, nil)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
+		result, err = models.StreamLatestFetch(ctx, tx, data.Offset, data.Limit)
 		if err != nil {
 			return err
 		}

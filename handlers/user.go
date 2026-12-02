@@ -2,13 +2,15 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"world-sounds/models"
 	"world-sounds/services"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go/gelerr"
+	"github.com/geldata/gel-go/geltypes"
 	"github.com/labstack/echo/v4"
 )
 
@@ -19,7 +21,7 @@ func (h *Handler) UserFetch(c echo.Context) error {
 	}
 
 	var user *models.UserFetchResult
-	err = models.GetTx(h.DB, authToken)(context.Background(), func(ctx context.Context, tx *edgedb.Tx) error {
+	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
 		user, err = models.UserFetch(ctx, tx)
 		if err != nil {
 			return err
@@ -37,7 +39,7 @@ func (h *Handler) UserFetch(c echo.Context) error {
 }
 
 type UserUpdateData struct {
-	Username *string `json:"username"`
+	Username string `json:"username" validate:"required"`
 }
 
 func (h *Handler) UserUpdate(c echo.Context) error {
@@ -51,15 +53,17 @@ func (h *Handler) UserUpdate(c echo.Context) error {
 		return err
 	}
 
-	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
-		err = models.UserUpdate(ctx, tx, data.Username)
-		if err != nil {
-			return err
-		}
-
-		return nil
+	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
+		return models.UserUpdate(ctx, tx, data.Username)
 	})
 	if err != nil {
+		if errors.Is(err, models.ErrUserNotFound) {
+			return newEchoHTTPError(http.StatusNotFound, "User not found", err)
+		}
+		var gelErr gelerr.Error
+		if errors.As(err, &gelErr) && gelErr.Category(gelerr.ConstraintViolationError) {
+			return newEchoHTTPError(http.StatusConflict, "Username already taken", err)
+		}
 		return fmt.Errorf("failed to update user: %w", err)
 	}
 
@@ -98,15 +102,13 @@ func (h *Handler) UserUpdateImage(c echo.Context) error {
 		return fmt.Errorf("failed to upload WebP: %w", err)
 	}
 
-	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
-		err = models.UserUpdateImage(ctx, tx, fileLocation)
-		if err != nil {
-			return err
-		}
-
-		return nil
+	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
+		return models.UserUpdateImage(ctx, tx, fileLocation)
 	})
 	if err != nil {
+		if errors.Is(err, models.ErrUserNotFound) {
+			return newEchoHTTPError(http.StatusNotFound, "User not found", err)
+		}
 		return fmt.Errorf("failed to update image: %w", err)
 	}
 

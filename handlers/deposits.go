@@ -3,13 +3,16 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"world-sounds/models"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go/gelerr"
+	"github.com/geldata/gel-go/geltypes"
 	"github.com/labstack/echo/v4"
 )
 
@@ -54,25 +57,43 @@ func (h *Handler) DepositsWebhook(c echo.Context) error {
 		return newEchoHTTPError(http.StatusBadRequest, "event_type must be 'transaction.completed'", nil)
 	}
 
-	userID, err := edgedb.ParseUUID(data.Data.CustomData.UserID)
+	userID, err := geltypes.ParseUUID(data.Data.CustomData.UserID)
 	if err != nil {
 		return newEchoHTTPError(http.StatusBadRequest, fmt.Sprintf("invalid user_id: %s", data.Data.CustomData.UserID), err)
 	}
 
-	depositedCredits := int64(0)
+	var depositedCredits int64
 	for _, item := range data.Data.Items {
+		if item.Quantity <= 0 {
+			return newEchoHTTPError(http.StatusBadRequest, fmt.Sprintf("invalid quantity: %d", item.Quantity), nil)
+		}
+
 		secondsString := item.Price.CustomData.Seconds
 		seconds, err := strconv.ParseInt(secondsString, 10, 64)
-		if err != nil {
+		if err != nil || seconds <= 0 {
 			return newEchoHTTPError(http.StatusBadRequest, fmt.Sprintf("invalid seconds: %s", secondsString), err)
 		}
-		depositedCredits += item.Quantity * seconds
+
+		if item.Quantity > math.MaxInt64/seconds {
+			return newEchoHTTPError(http.StatusBadRequest, "credits calculation overflow", nil)
+		}
+		itemCredits := item.Quantity * seconds
+		if depositedCredits > math.MaxInt64-itemCredits {
+			return newEchoHTTPError(http.StatusBadRequest, "credits total overflow", nil)
+		}
+		depositedCredits += itemCredits
 	}
 
 	var depositID string
-	err = models.GetTx(h.DB, nil)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
+	var duplicate bool
+	err = models.GetTx(h.DB, nil)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
+		var gelErr gelerr.Error
 		depositID, err = models.DepositCreate(ctx, tx, depositedCredits, webhookInfo, data.Data.TransactionID, userID)
 		if err != nil {
+			if errors.As(err, &gelErr) && gelErr.Category(gelerr.ConstraintViolationError) {
+				duplicate = true
+				return nil
+			}
 			return err
 		}
 
@@ -84,7 +105,14 @@ func (h *Handler) DepositsWebhook(c echo.Context) error {
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, models.ErrUserNotFound) {
+			return newEchoHTTPError(http.StatusNotFound, "User not found", err)
+		}
 		return err
+	}
+
+	if duplicate {
+		return c.NoContent(http.StatusOK)
 	}
 
 	return c.JSON(http.StatusCreated, map[string]any{"id": depositID})
@@ -97,7 +125,7 @@ func (h *Handler) DepositsFetch(c echo.Context) error {
 	}
 
 	deposits := []models.DepositsFetchResult{}
-	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx *edgedb.Tx) error {
+	err = models.GetTx(h.DB, authToken)(c.Request().Context(), func(ctx context.Context, tx geltypes.Tx) error {
 		deposits, err = models.DepositsFetch(ctx, tx)
 		if err != nil {
 			return err

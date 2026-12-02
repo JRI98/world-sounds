@@ -5,14 +5,16 @@ import (
 	"errors"
 	"time"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go/geltypes"
 )
 
+var ErrBidNotFound = errors.New("bid does not exist")
+
 type BidCreateResult struct {
-	ID edgedb.UUID `edgedb:"id"`
+	ID geltypes.UUID `gel:"id"`
 }
 
-func BidCreate(ctx context.Context, tx *edgedb.Tx, audioURI string, audioDurationSeconds int64, credits int64) (string, error) {
+func BidCreate(ctx context.Context, tx geltypes.Tx, audioURI string, audioDurationSeconds int64, credits int64) (string, error) {
 	var result BidCreateResult
 
 	err := tx.QuerySingle(
@@ -40,14 +42,14 @@ func BidCreate(ctx context.Context, tx *edgedb.Tx, audioURI string, audioDuratio
 }
 
 type BidsFetchResult struct {
-	ID                   edgedb.UUID `json:"id" edgedb:"id"`
-	AudioURI             string      `json:"audio_uri" edgedb:"audio_uri"`
-	AudioDurationSeconds int64       `json:"audio_duration_seconds" edgedb:"audio_duration_seconds"`
-	Credits              int64       `json:"credits" edgedb:"credits"`
-	CreatedAt            time.Time   `json:"created_at" edgedb:"created_at"`
+	ID                   geltypes.UUID `json:"id" gel:"id"`
+	AudioURI             string        `json:"audio_uri" gel:"audio_uri"`
+	AudioDurationSeconds int64         `json:"audio_duration_seconds" gel:"audio_duration_seconds"`
+	Credits              int64         `json:"credits" gel:"credits"`
+	CreatedAt            time.Time     `json:"created_at" gel:"created_at"`
 }
 
-func BidsFetch(ctx context.Context, tx *edgedb.Tx) ([]BidsFetchResult, error) {
+func BidsFetch(ctx context.Context, tx geltypes.Tx) ([]BidsFetchResult, error) {
 	result := []BidsFetchResult{}
 
 	err := tx.Query(
@@ -70,18 +72,18 @@ func BidsFetch(ctx context.Context, tx *edgedb.Tx) ([]BidsFetchResult, error) {
 }
 
 type BidsTopFetchResult struct {
-	ID                   edgedb.UUID `json:"id" edgedb:"id"`
-	AudioDurationSeconds int64       `json:"audio_duration_seconds" edgedb:"audio_duration_seconds"`
-	Credits              int64       `json:"credits" edgedb:"credits"`
-	CreatedAt            time.Time   `json:"created_at" edgedb:"created_at"`
+	ID                   geltypes.UUID `json:"id" gel:"id"`
+	AudioDurationSeconds int64         `json:"audio_duration_seconds" gel:"audio_duration_seconds"`
+	Credits              int64         `json:"credits" gel:"credits"`
+	CreatedAt            time.Time     `json:"created_at" gel:"created_at"`
 	User                 struct {
-		ID       edgedb.UUID        `json:"id" edgedb:"id"`
-		Username string             `json:"username" edgedb:"username"`
-		ImageURI edgedb.OptionalStr `json:"image_uri" edgedb:"image_uri"`
-	} `json:"user" edgedb:"user"`
+		ID       geltypes.UUID        `json:"id" gel:"id"`
+		Username string               `json:"username" gel:"username"`
+		ImageURI geltypes.OptionalStr `json:"image_uri" gel:"image_uri"`
+	} `json:"user" gel:"user"`
 }
 
-func BidsTopFetch(ctx context.Context, tx *edgedb.Tx) ([]BidsTopFetchResult, error) {
+func BidsTopFetch(ctx context.Context, tx geltypes.Tx) ([]BidsTopFetchResult, error) {
 	result := []BidsTopFetchResult{}
 
 	err := tx.Query(
@@ -107,25 +109,25 @@ func BidsTopFetch(ctx context.Context, tx *edgedb.Tx) ([]BidsTopFetchResult, err
 }
 
 type BidsTopDequeueResult struct {
-	edgedb.Optional
-	ID                   edgedb.UUID `edgedb:"id"`
-	AudioURI             string      `edgedb:"audio_uri"`
-	AudioDurationSeconds int64       `edgedb:"audio_duration_seconds"`
-	Credits              int64       `edgedb:"credits"`
+	geltypes.Optional
+	ID                   geltypes.UUID `gel:"id"`
+	AudioURI             string        `gel:"audio_uri"`
+	AudioDurationSeconds int64         `gel:"audio_duration_seconds"`
+	Credits              int64         `gel:"credits"`
 	User                 struct {
-		ID edgedb.UUID `edgedb:"id"`
-	} `edgedb:"user"`
+		ID geltypes.UUID `gel:"id"`
+	} `gel:"user"`
 }
 
 type BidsTopDequeueReturn struct {
-	ID                   edgedb.UUID `json:"id"`
-	AudioURI             string      `json:"audio_uri"`
-	AudioDurationSeconds int64       `json:"audio_duration_seconds"`
-	Credits              int64       `json:"credits"`
-	UserID               edgedb.UUID `json:"user_id"`
+	ID                   geltypes.UUID `json:"id"`
+	AudioURI             string        `json:"audio_uri"`
+	AudioDurationSeconds int64         `json:"audio_duration_seconds"`
+	Credits              int64         `json:"credits"`
+	UserID               geltypes.UUID `json:"user_id"`
 }
 
-func BidsTopDequeue(ctx context.Context, tx *edgedb.Tx) (*BidsTopDequeueReturn, error) {
+func BidsTopDequeue(ctx context.Context, tx geltypes.Tx) (*BidsTopDequeueReturn, error) {
 	result := BidsTopDequeueResult{}
 
 	err := tx.QuerySingle(
@@ -163,27 +165,41 @@ func BidsTopDequeue(ctx context.Context, tx *edgedb.Tx) (*BidsTopDequeueReturn, 
 }
 
 type BidDeleteResult struct {
-	edgedb.Optional
-	ID edgedb.UUID `edgedb:"id"`
+	geltypes.Optional
+	ID      geltypes.UUID `gel:"id"`
+	Credits int64         `gel:"credits"`
+	User    struct {
+		ID geltypes.UUID `gel:"id"`
+	} `gel:"user"`
 }
 
-func BidDelete(ctx context.Context, tx *edgedb.Tx, bidID edgedb.UUID) error {
+func BidDelete(ctx context.Context, tx geltypes.Tx, bidID geltypes.UUID) (*BidDeleteResult, error) {
 	var result BidDeleteResult
 
 	err := tx.QuerySingle(
 		ctx,
-		`DELETE Bid
-		FILTER .id = <uuid>$bid_id AND .user.identity = (global ext::auth::ClientTokenIdentity)`,
+		`WITH
+			deleted := (
+				DELETE Bid
+				FILTER .id = <uuid>$bid_id AND .user.identity = (global ext::auth::ClientTokenIdentity)
+			)
+		SELECT deleted {
+			id,
+			credits,
+			user: {
+				id
+			}
+		}`,
 		&result,
 		map[string]interface{}{
 			"bid_id": bidID,
 		},
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if result.Missing() {
-		return errors.New("bid does not exist")
+		return nil, ErrBidNotFound
 	}
-	return nil
+	return &result, nil
 }

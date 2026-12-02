@@ -12,13 +12,13 @@ import (
 	"world-sounds/models"
 	"world-sounds/services"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go"
 	"github.com/labstack/echo/v4"
 )
 
 type (
 	Handler struct {
-		DB                 *edgedb.Client
+		DB                 *gel.Client
 		S3                 *services.S3Service
 		Paddle             *services.PaddleService
 		AuthPublicBaseURL  string
@@ -42,22 +42,22 @@ func NewHandler() (*Handler, error) {
 		return nil, fmt.Errorf("failed to create Paddle service: %w", err)
 	}
 
-	edgedbAuthPublicBaseURL, ok := os.LookupEnv("EDGEDB_AUTH_PUBLIC_BASE_URL")
+	authPublicBaseURL, ok := os.LookupEnv("GEL_AUTH_PUBLIC_BASE_URL")
 	if !ok {
-		return nil, errors.New("EDGEDB_AUTH_PUBLIC_BASE_URL environment variable not set")
+		return nil, errors.New("GEL_AUTH_PUBLIC_BASE_URL environment variable not set")
 	}
 
-	edgedbAuthPrivateBaseURL, ok := os.LookupEnv("EDGEDB_AUTH_PRIVATE_BASE_URL")
+	authPrivateBaseURL, ok := os.LookupEnv("GEL_AUTH_PRIVATE_BASE_URL")
 	if !ok {
-		return nil, errors.New("EDGEDB_AUTH_PRIVATE_BASE_URL environment variable not set")
+		return nil, errors.New("GEL_AUTH_PRIVATE_BASE_URL environment variable not set")
 	}
 
 	return &Handler{
 		DB:                 dbService,
 		S3:                 s3Service,
 		Paddle:             paddleService,
-		AuthPublicBaseURL:  edgedbAuthPublicBaseURL,
-		AuthPrivateBaseURL: edgedbAuthPrivateBaseURL,
+		AuthPublicBaseURL:  authPublicBaseURL,
+		AuthPrivateBaseURL: authPrivateBaseURL,
 	}, nil
 }
 

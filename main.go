@@ -13,7 +13,7 @@ import (
 	"world-sounds/handlers"
 	"world-sounds/models"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go/geltypes"
 	"github.com/go-playground/validator/v10"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -133,7 +133,7 @@ func main() {
 
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			cookie, err := c.Cookie("edgedb-auth-token")
+			cookie, err := c.Cookie("gel-auth-token")
 			if err != nil {
 				return next(c)
 			}
@@ -189,7 +189,7 @@ func main() {
 		}
 	}()
 
-	shutdownChannel := make(chan struct{})
+	schedulerCtx, schedulerCancel := context.WithCancel(context.Background())
 	shutdownWaitGroup := &sync.WaitGroup{}
 
 	shutdownWaitGroup.Add(1)
@@ -199,13 +199,17 @@ func main() {
 		defer shutdownWaitGroup.Done()
 
 		var timeout time.Duration
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+
 	loop:
 		for {
 			select {
-			case <-time.After(timeout):
+			case <-timer.C:
 				var streamID string
-				err = models.GetTx(handler.DB, nil)(context.Background(), func(ctx context.Context, tx *edgedb.Tx) error {
-					stream, err := models.StreamLastestFetch(ctx, tx, 0, 1)
+				var nextDelay time.Duration
+				err = models.GetTx(handler.DB, nil)(schedulerCtx, func(ctx context.Context, tx geltypes.Tx) error {
+					stream, err := models.StreamLatestFetch(ctx, tx, 0, 1)
 					if err != nil {
 						return err
 					}
@@ -215,8 +219,9 @@ func main() {
 						latestStreamCreatedAt := latestStream.CreatedAt
 						latestStreamAudioDuration := time.Duration(latestStream.AudioDurationSeconds) * time.Second
 						latestStreamEndTime := latestStreamCreatedAt.Add(latestStreamAudioDuration)
-						if time.Until(latestStreamEndTime) > 5*time.Second {
-							// Skip as there are more than 5 seconds left on the current audio
+						if r := time.Until(latestStreamEndTime); r > 0 {
+							// Skip as the current audio has not ended yet
+							nextDelay = r
 							return nil
 						}
 					}
@@ -235,24 +240,24 @@ func main() {
 					if err != nil {
 						return err
 					}
+					nextDelay = time.Duration(bid.AudioDurationSeconds) * time.Second
 
 					return nil
 				})
 				if err != nil {
 					timeout = 1 * time.Second
 					slog.Error("Failed to insert top bid into stream", slog.Any("err", err))
-					continue
+				} else if nextDelay > 0 {
+					if streamID != "" {
+						slog.Info("Inserted top bid into stream", slog.String("streamID", streamID))
+					}
+					timeout = nextDelay
+				} else {
+					timeout = 30 * time.Second
 				}
+				timer.Reset(timeout)
 
-				if streamID == "" {
-					// TODO: calculate this value based on the time left for the latest stream if there is one. Schedule for 5 seconds before it ends
-					timeout = 5 * time.Second
-					continue
-				}
-
-				slog.Info("Inserted top bid into stream", slog.String("streamID", streamID))
-
-			case <-shutdownChannel:
+			case <-schedulerCtx.Done():
 				break loop
 			}
 		}
@@ -262,7 +267,7 @@ func main() {
 	signal.Notify(quit, os.Interrupt)
 	<-quit
 
-	close(shutdownChannel)
+	schedulerCancel()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

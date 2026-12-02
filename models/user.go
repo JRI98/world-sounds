@@ -6,14 +6,16 @@ import (
 	"time"
 
 	"github.com/anandvarma/namegen"
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go/geltypes"
 )
 
+var ErrUserNotFound = errors.New("user does not exist")
+
 type UserCreateResult struct {
-	ID edgedb.UUID `edgedb:"id"`
+	ID geltypes.UUID `gel:"id"`
 }
 
-func UserCreate(ctx context.Context, tx *edgedb.Tx) error {
+func UserCreate(ctx context.Context, tx geltypes.Tx) error {
 	generator := namegen.NewWithPostfixId([]namegen.DictType{namegen.Adjectives, namegen.Colors, namegen.Animals}, namegen.Numeric, 4)
 	username := generator.Get()
 
@@ -37,15 +39,15 @@ func UserCreate(ctx context.Context, tx *edgedb.Tx) error {
 }
 
 type UserFetchResult struct {
-	edgedb.Optional
-	ID        edgedb.UUID        `json:"id" edgedb:"id"`
-	Username  string             `json:"username" edgedb:"username"`
-	Credits   int64              `json:"credits" edgedb:"credits"`
-	ImageURI  edgedb.OptionalStr `json:"image_uri" edgedb:"image_uri"`
-	CreatedAt time.Time          `json:"created_at" edgedb:"created_at"`
+	geltypes.Optional
+	ID        geltypes.UUID        `json:"id" gel:"id"`
+	Username  string               `json:"username" gel:"username"`
+	Credits   int64                `json:"credits" gel:"credits"`
+	ImageURI  geltypes.OptionalStr `json:"image_uri" gel:"image_uri"`
+	CreatedAt time.Time            `json:"created_at" gel:"created_at"`
 }
 
-func UserFetch(ctx context.Context, tx *edgedb.Tx) (*UserFetchResult, error) {
+func UserFetch(ctx context.Context, tx geltypes.Tx) (*UserFetchResult, error) {
 	var result UserFetchResult
 
 	err := tx.QuerySingle(
@@ -70,11 +72,11 @@ func UserFetch(ctx context.Context, tx *edgedb.Tx) (*UserFetchResult, error) {
 }
 
 type UserDecrementCreditsResult struct {
-	edgedb.Optional
-	ID edgedb.UUID `edgedb:"id"`
+	geltypes.Optional
+	ID geltypes.UUID `gel:"id"`
 }
 
-func UserDecrementCredits(ctx context.Context, tx *edgedb.Tx, amount int64) error {
+func UserDecrementCredits(ctx context.Context, tx geltypes.Tx, amount int64) error {
 	var result UserDecrementCreditsResult
 
 	err := tx.QuerySingle(
@@ -93,17 +95,17 @@ func UserDecrementCredits(ctx context.Context, tx *edgedb.Tx, amount int64) erro
 		return err
 	}
 	if result.Missing() {
-		return errors.New("user does not exist")
+		return ErrUserNotFound
 	}
 	return nil
 }
 
 type UserIncrementCreditsResult struct {
-	edgedb.Optional
-	ID edgedb.UUID `edgedb:"id"`
+	geltypes.Optional
+	ID geltypes.UUID `gel:"id"`
 }
 
-func UserIncrementCredits(ctx context.Context, tx *edgedb.Tx, userID edgedb.UUID, amount int64) error {
+func UserIncrementCredits(ctx context.Context, tx geltypes.Tx, userID geltypes.UUID, amount int64) error {
 	var result UserIncrementCreditsResult
 
 	err := tx.QuerySingle(
@@ -123,47 +125,47 @@ func UserIncrementCredits(ctx context.Context, tx *edgedb.Tx, userID edgedb.UUID
 		return err
 	}
 	if result.Missing() {
-		return errors.New("user does not exist")
+		return ErrUserNotFound
 	}
 	return nil
 }
 
 type UserUpdateResult struct {
-	edgedb.Optional
-	ID edgedb.UUID `edgedb:"id"`
+	geltypes.Optional
+	ID geltypes.UUID `gel:"id"`
 }
 
-func UserUpdate(ctx context.Context, tx *edgedb.Tx, username *string) error {
-	var result UserIncrementCreditsResult
+func UserUpdate(ctx context.Context, tx geltypes.Tx, username string) error {
+	var result UserUpdateResult
 
 	err := tx.QuerySingle(
 		ctx,
 		`UPDATE User
 		FILTER .identity = (global ext::auth::ClientTokenIdentity)
 		SET {
-			username := <optional str>$username
+			username := <str>$username
 		}`,
 		&result,
 		map[string]interface{}{
-			"username": stringPointerToOptionalStr(username),
+			"username": username,
 		},
 	)
 	if err != nil {
 		return err
 	}
 	if result.Missing() {
-		return errors.New("user does not exist")
+		return ErrUserNotFound
 	}
 	return nil
 }
 
 type UserUpdateImageResult struct {
-	edgedb.Optional
-	ID edgedb.UUID `edgedb:"id"`
+	geltypes.Optional
+	ID geltypes.UUID `gel:"id"`
 }
 
-func UserUpdateImage(ctx context.Context, tx *edgedb.Tx, imageURI string) error {
-	var result UserIncrementCreditsResult
+func UserUpdateImage(ctx context.Context, tx geltypes.Tx, imageURI string) error {
+	var result UserUpdateImageResult
 
 	err := tx.QuerySingle(
 		ctx,
@@ -181,7 +183,7 @@ func UserUpdateImage(ctx context.Context, tx *edgedb.Tx, imageURI string) error 
 		return err
 	}
 	if result.Missing() {
-		return errors.New("user does not exist")
+		return ErrUserNotFound
 	}
 	return nil
 }

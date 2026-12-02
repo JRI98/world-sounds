@@ -4,16 +4,16 @@ import (
 	"context"
 	"time"
 
-	"github.com/edgedb/edgedb-go"
+	"github.com/geldata/gel-go/geltypes"
 )
 
 type DepositsFetchResult struct {
-	ID        edgedb.UUID `json:"id" edgedb:"id"`
-	Credits   int64       `json:"credits" edgedb:"credits"`
-	CreatedAt time.Time   `json:"created_at" edgedb:"created_at"`
+	ID        geltypes.UUID `json:"id" gel:"id"`
+	Credits   int64         `json:"credits" gel:"credits"`
+	CreatedAt time.Time     `json:"created_at" gel:"created_at"`
 }
 
-func DepositsFetch(ctx context.Context, tx *edgedb.Tx) ([]DepositsFetchResult, error) {
+func DepositsFetch(ctx context.Context, tx geltypes.Tx) ([]DepositsFetchResult, error) {
 	result := []DepositsFetchResult{}
 
 	err := tx.Query(
@@ -34,10 +34,10 @@ func DepositsFetch(ctx context.Context, tx *edgedb.Tx) ([]DepositsFetchResult, e
 }
 
 type DepositCreateResult struct {
-	ID edgedb.UUID `edgedb:"id"`
+	ID geltypes.UUID `gel:"id"`
 }
 
-func DepositCreate(ctx context.Context, tx *edgedb.Tx, credits int64, info []byte, remoteTransactionID string, userID edgedb.UUID) (string, error) {
+func DepositCreate(ctx context.Context, tx geltypes.Tx, credits int64, info []byte, remoteTransactionID string, userID geltypes.UUID) (string, error) {
 	var result DepositCreateResult
 
 	err := tx.QuerySingle(
